@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide — Déployer EKS avec Terraform et des modules</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --ink: #1d232b;
+    --muted: #5b6573;
+    --line: #e2e6eb;
+    --navy: #232f3e;
+    --orange: #ff9900;
+    --blue: #2f6fde;
+    --green: #1f8a4c;
+    --red: #c43d3d;
+    --code-bg: #0f1720;
+    --code-ink: #e6edf3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  header {
+    background: var(--navy);
+    color: #fff;
+    padding: 48px 24px 40px;
+    border-bottom: 5px solid var(--orange);
+  }
+  header .wrap { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 8px; font-size: 2rem; }
+  header p { margin: 0; color: #c9d1db; }
+  .badges { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: .8rem; padding: 4px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.12); color: #fff;
+  }
+  .layout { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+  nav.toc {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 24px; margin-bottom: 28px;
+  }
+  nav.toc h2 { margin: 0 0 8px; font-size: 1rem; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc a { color: var(--blue); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 24px 28px; margin-bottom: 22px;
+  }
+  section h2 {
+    margin-top: 0; font-size: 1.35rem; display: flex; align-items: center; gap: 12px;
+  }
+  .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--orange); color: var(--navy); font-weight: 700; font-size: .95rem;
+    flex-shrink: 0;
+  }
+  h3 { font-size: 1.05rem; margin: 22px 0 8px; }
+  code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: .88em; }
+  p code, li code, td code {
+    background: #eef1f5; padding: 1px 6px; border-radius: 4px;
+  }
+  .code {
+    position: relative; margin: 12px 0;
+  }
+  .code pre {
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 16px 18px; border-radius: 8px; overflow-x: auto; margin: 0;
+    font-size: .86rem; line-height: 1.5;
+  }
+  .code .copy {
+    position: absolute; top: 8px; right: 8px;
+    background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.2);
+    border-radius: 6px; padding: 3px 10px; font-size: .75rem; cursor: pointer;
+  }
+  .code .copy:hover { background: rgba(255,255,255,.2); }
+  .c { color: #7d8b99; }
+  .note, .warn, .ok {
+    border-left: 4px solid; padding: 10px 16px; border-radius: 6px; margin: 14px 0;
+  }
+  .note { border-color: var(--blue); background: #eef4fd; }
+  .warn { border-color: var(--red); background: #fcefef; }
+  .ok   { border-color: var(--green); background: #ebf7f0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: .93rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f1f3f6; }
+  .diagram { overflow-x: auto; margin: 12px 0; }
+  .diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+  details summary { cursor: pointer; font-weight: 600; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 20px; }
+  @media (max-width: 700px) { nav.toc ol { columns: 1; } section { padding: 20px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Déployer un cluster EKS avec Terraform</h1>
+    <p>Un exemple simple, découpé en modules (VPC, EKS) et en deux environnements (dev, prod).</p>
+    <div class="badges">
+      <span class="badge">Terraform ≥ 1.10</span>
+      <span class="badge">AWS eu-west-3 (Paris)</span>
+      <span class="badge">Backend S3</span>
+      <span class="badge">Durée : ~45 min</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+<nav class="toc">
+  <h2>Sommaire</h2>
+  <ol>
+    <li><a href="#archi">Architecture cible</a></li>
+    <li><a href="#prereq">Prérequis</a></li>
+    <li><a href="#structure">Structure du projet</a></li>
+    <li><a href="#modules">Les modules expliqués</a></li>
+    <li><a href="#clone">Récupérer le projet</a></li>
+    <li><a href="#version">Choisir la version Kubernetes</a></li>
+    <li><a href="#deploy">Déployer l'environnement dev</a></li>
+    <li><a href="#kubectl">Se connecter avec kubectl</a></li>
+    <li><a href="#app">Déployer une application de test</a></li>
+    <li><a href="#prod">Déployer la prod</a></li>
+    <li><a href="#destroy">Nettoyer</a></li>
+    <li><a href="#debug">Dépannage</a></li>
+    <li><a href="#interview">Questions d'entretien</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<section id="archi">
+  <h2><span class="num">1</span>Architecture cible</h2>
+  <p>Le projet crée un <strong>VPC</strong> sur deux zones de disponibilité, puis un <strong>cluster EKS</strong> dont les nœuds tournent dans les sous-réseaux privés.</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 860 430" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Segoe UI, Arial" font-size="13">
+      <!-- Internet -->
+      <rect x="350" y="8" width="160" height="34" rx="17" fill="#232f3e"/>
+      <text x="430" y="30" fill="#fff" text-anchor="middle" font-weight="600">Internet</text>
+      <line x1="430" y1="42" x2="430" y2="68" stroke="#5b6573" stroke-width="2"/>
+      <!-- VPC -->
+      <rect x="20" y="70" width="820" height="350" rx="12" fill="#f8fafc" stroke="#8c4fff" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="36" y="94" fill="#8c4fff" font-weight="700">VPC 10.0.0.0/16 (dev)</text>
+      <rect x="350" y="76" width="160" height="28" rx="6" fill="#efe7ff" stroke="#8c4fff"/>
+      <text x="430" y="95" text-anchor="middle" fill="#5a2bb0">Internet Gateway</text>
+      <!-- AZ a -->
+      <rect x="40" y="112" width="380" height="296" rx="10" fill="none" stroke="#2f6fde" stroke-dasharray="4 4"/>
+      <text x="56" y="132" fill="#2f6fde" font-weight="600">Zone eu-west-3a</text>
+      <rect x="56" y="142" width="348" height="78" rx="8" fill="#eaf2ff" stroke="#2f6fde"/>
+      <text x="70" y="162" font-weight="600">public-1 — 10.0.0.0/24</text>
+      <rect x="70" y="172" width="150" height="38" rx="6" fill="#fff" stroke="#ff9900"/>
+      <text x="145" y="195" text-anchor="middle">NAT Gateway</text>
+      <rect x="236" y="172" width="154" height="38" rx="6" fill="#fff" stroke="#8c4fff"/>
+      <text x="313" y="195" text-anchor="middle">Load balancer (k8s)</text>
+      <rect x="56" y="236" width="348" height="156" rx="8" fill="#fff6e8" stroke="#ff9900"/>
+      <text x="70" y="256" font-weight="600">private-1 — 10.0.128.0/20</text>
+      <rect x="70" y="268" width="150" height="54" rx="6" fill="#fff" stroke="#ff9900"/>
+      <text x="145" y="290" text-anchor="middle" font-weight="600">Nœud EKS</text>
+      <text x="145" y="308" text-anchor="middle" fill="#5b6573" font-size="12">EC2 t3.medium</text>
+      <rect x="236" y="268" width="154" height="54" rx="6" fill="#fff" stroke="#5b6573" stroke-dasharray="3 3"/>
+      <text x="313" y="290" text-anchor="middle">Pods</text>
+      <text x="313" y="308" text-anchor="middle" fill="#5b6573" font-size="12">demo-nginx</text>
+      <text x="70" y="352" fill="#5b6573" font-size="12">Sortie Internet des nœuds → NAT Gateway</text>
+      <text x="70" y="370" fill="#5b6573" font-size="12">(images Docker, API AWS)</text>
+      <!-- AZ b -->
+      <rect x="440" y="112" width="380" height="296" rx="10" fill="none" stroke="#2f6fde" stroke-dasharray="4 4"/>
+      <text x="456" y="132" fill="#2f6fde" font-weight="600">Zone eu-west-3b</text>
+      <rect x="456" y="142" width="348" height="78" rx="8" fill="#eaf2ff" stroke="#2f6fde"/>
+      <text x="470" y="162" font-weight="600">public-2 — 10.0.1.0/24</text>
+      <rect x="470" y="172" width="154" height="38" rx="6" fill="#fff" stroke="#8c4fff"/>
+      <text x="547" y="195" text-anchor="middle">Load balancer (k8s)</text>
+      <rect x="456" y="236" width="348" height="156" rx="8" fill="#fff6e8" stroke="#ff9900"/>
+      <text x="470" y="256" font-weight="600">private-2 — 10.0.144.0/20</text>
+      <rect x="470" y="268" width="150" height="54" rx="6" fill="#fff" stroke="#ff9900"/>
+      <text x="545" y="290" text-anchor="middle" font-weight="600">Nœud EKS</text>
+      <text x="545" y="308" text-anchor="middle" fill="#5b6573" font-size="12">EC2 t3.medium</text>
+      <rect x="636" y="268" width="154" height="54" rx="6" fill="#fff" stroke="#5b6573" stroke-dasharray="3 3"/>
+      <text x="713" y="290" text-anchor="middle">Pods</text>
+      <text x="713" y="308" text-anchor="middle" fill="#5b6573" font-size="12">demo-nginx</text>
+      <!-- Control plane -->
+      <rect x="636" y="340" width="168" height="54" rx="8" fill="#232f3e"/>
+      <text x="720" y="362" text-anchor="middle" fill="#fff" font-weight="600">Control plane EKS</text>
+      <text x="720" y="380" text-anchor="middle" fill="#ffb84d" font-size="12">géré par AWS</text>
+    </svg>
+  </div>
+
+  <table>
+    <tr><th>Composant</th><th>Rôle</th></tr>
+    <tr><td>Sous-réseaux publics</td><td>NAT Gateway et load balancers créés par Kubernetes (Service <code>type: LoadBalancer</code>)</td></tr>
+    <tr><td>Sous-réseaux privés</td><td>Nœuds EKS : aucune IP publique, sortie Internet via la NAT</td></tr>
+    <tr><td>Control plane</td><td>API Kubernetes, etcd, scheduler : entièrement géré et facturé par AWS</td></tr>
+    <tr><td>Managed node group</td><td>Groupe d'instances EC2 (workers) géré par EKS : création, mises à jour, remplacement</td></tr>
+  </table>
+
+  <div class="warn"><strong>Coût :</strong> le control plane EKS est facturé environ 0,10 $/heure, auquel s'ajoutent les nœuds EC2 et la NAT Gateway. Un cluster oublié coûte rapidement plusieurs dizaines d'euros. Pense au <a href="#destroy">nettoyage</a> à la fin du TP.</div>
+</section>
+
+<!-- 2 -->
+<section id="prereq">
+  <h2><span class="num">2</span>Prérequis</h2>
+  <table>
+    <tr><th>Outil</th><th>Vérification</th></tr>
+    <tr><td>Terraform ≥ 1.10</td><td><code>terraform version</code></td></tr>
+    <tr><td>AWS CLI v2</td><td><code>aws --version</code></td></tr>
+    <tr><td>kubectl</td><td><code>kubectl version --client</code></td></tr>
+    <tr><td>Profil AWS <code>forma</code></td><td><code>aws sts get-caller-identity --profile forma</code></td></tr>
+    <tr><td>Bucket du backend</td><td><code>aws s3 ls s3://formation-houcem-bucket --profile forma</code></td></tr>
+  </table>
+
+  <h3>Installer les outils sur macOS</h3>
+  <div class="code"><pre>brew tap hashicorp/tap
+brew install hashicorp/tap/terraform awscli kubectl</pre></div>
+
+  <div class="note">Le bucket <code>formation-houcem-bucket</code> doit exister <strong>avant</strong> le <code>terraform init</code>. Si tu utilises un autre bucket ou un autre profil, modifie <code>envs/dev/backend.tf</code> et <code>envs/prod/backend.tf</code>.</div>
+</section>
+
+<!-- 3 -->
+<section id="structure">
+  <h2><span class="num">3</span>Structure du projet</h2>
+<div class="code"><pre>projet-k8s-tf/
+├── modules/
+│   ├── vpc/                 <span class="c"># module réseau</span>
+│   │   ├── main.tf          <span class="c"># VPC, subnets, IGW, NAT, routes</span>
+│   │   ├── variables.tf
+│   │   ├── outputs.tf       <span class="c"># vpc_id, public_subnet_ids, private_subnet_ids</span>
+│   │   └── versions.tf
+│   └── eks/                 <span class="c"># module Kubernetes</span>
+│       ├── iam.tf           <span class="c"># rôles IAM du cluster et des nœuds</span>
+│       ├── main.tf          <span class="c"># aws_eks_cluster + aws_eks_node_group</span>
+│       ├── variables.tf
+│       ├── outputs.tf
+│       └── versions.tf
+├── envs/
+│   ├── dev/                 <span class="c"># appelle les modules avec les valeurs de dev</span>
+│   │   ├── provider.tf
+│   │   ├── backend.tf       <span class="c"># state : projet-k8s-tf/dev/terraform.tfstate</span>
+│   │   ├── main.tf
+│   │   ├── variables.tf
+│   │   ├── outputs.tf
+│   │   └── terraform.tfvars
+│   └── prod/                <span class="c"># mêmes fichiers, autres valeurs, autre state</span>
+├── k8s/
+│   └── demo-nginx.yaml      <span class="c"># application de test</span>
+└── docs/
+    └── index.html           <span class="c"># ce guide</span></pre></div>
+
+  <table>
+    <tr><th></th><th>dev</th><th>prod</th></tr>
+    <tr><td>VPC</td><td><code>10.0.0.0/16</code></td><td><code>10.1.0.0/16</code></td></tr>
+    <tr><td>Nœuds</td><td>2 × t3.medium (min 1, max 3)</td><td>3 × t3.large (min 2, max 5)</td></tr>
+    <tr><td>Cluster</td><td><code>houcem-dev-eks</code></td><td><code>houcem-prod-eks</code></td></tr>
+    <tr><td>State S3</td><td><code>projet-k8s-tf/dev/…</code></td><td><code>projet-k8s-tf/prod/…</code></td></tr>
+  </table>
+  <p>Le code des ressources n'est écrit qu'<strong>une seule fois</strong>, dans les modules. Les environnements ne font que les appeler avec des valeurs différentes, et chacun a son <strong>propre state</strong> : un <code>destroy</code> en dev ne peut pas toucher la prod.</p>
+</section>
+
+<!-- 4 -->
+<section id="modules">
+  <h2><span class="num">4</span>Les modules expliqués</h2>
+
+  <h3>Module <code>vpc</code></h3>
+  <ul>
+    <li><strong>2 sous-réseaux publics et 2 privés</strong>, un de chaque par AZ. EKS exige au moins 2 AZ.</li>
+    <li>Les adresses sont calculées avec <code>cidrsubnet()</code> : <code>10.0.0.0/24</code>, <code>10.0.1.0/24</code> pour les publics, <code>10.0.128.0/20</code>, <code>10.0.144.0/20</code> pour les privés (plus grands, car chaque pod reçoit une IP du VPC).</li>
+    <li><strong>Une seule NAT Gateway</strong> pour limiter le coût. En production réelle, on en mettrait une par AZ.</li>
+    <li><code>enable_dns_hostnames = true</code> est obligatoire pour que les nœuds rejoignent le cluster.</li>
+  </ul>
+  <p>Les <strong>tags des sous-réseaux</strong> sont indispensables : c'est grâce à eux que Kubernetes sait où créer ses load balancers.</p>
+<div class="code"><pre><span class="c"># sous-réseaux publics → load balancers exposés sur Internet</span>
+"kubernetes.io/role/elb" = "1"
+
+<span class="c"># sous-réseaux privés → load balancers internes</span>
+"kubernetes.io/role/internal-elb" = "1"</pre></div>
+
+  <h3>Module <code>eks</code></h3>
+  <p><strong>Deux rôles IAM</strong> (<code>iam.tf</code>) :</p>
+  <table>
+    <tr><th>Rôle</th><th>Utilisé par</th><th>Policies</th></tr>
+    <tr><td>cluster-role</td><td>le control plane (<code>eks.amazonaws.com</code>)</td><td><code>AmazonEKSClusterPolicy</code></td></tr>
+    <tr><td>node-role</td><td>les instances EC2 (<code>ec2.amazonaws.com</code>)</td><td><code>AmazonEKSWorkerNodePolicy</code>, <code>AmazonEKS_CNI_Policy</code>, <code>AmazonEC2ContainerRegistryReadOnly</code></td></tr>
+  </table>
+
+  <p><strong>Le cluster</strong> (<code>aws_eks_cluster</code>) :</p>
+<div class="code"><pre>access_config {
+  authentication_mode                         = "API_AND_CONFIG_MAP"
+  bootstrap_cluster_creator_admin_permissions = true
+}</pre></div>
+  <p>L'identité AWS qui lance <code>terraform apply</code> devient automatiquement <strong>administrateur du cluster</strong>. C'est ce qui permettra à <code>kubectl</code> de fonctionner juste après.</p>
+
+  <p><strong>Le node group</strong> (<code>aws_eks_node_group</code>) : des instances Amazon Linux 2023 dans les sous-réseaux privés, avec une taille minimale, maximale et souhaitée. Le bloc <code>lifecycle { ignore_changes = [scaling_config[0].desired_size] }</code> évite que Terraform annule les changements faits par un autoscaler.</p>
+
+  <h3>Comment les modules communiquent</h3>
+<div class="code"><pre>module "eks" {
+  source          = "../../modules/eks"
+  subnet_ids      = concat(module.vpc.public_subnet_ids, module.vpc.private_subnet_ids)
+  node_subnet_ids = module.vpc.private_subnet_ids   <span class="c"># ← output du module vpc</span>
+  ...
+}</pre></div>
+  <p>Comme le module <code>eks</code> utilise les outputs du module <code>vpc</code>, Terraform crée automatiquement le réseau <strong>avant</strong> le cluster.</p>
+</section>
+
+<!-- 5 -->
+<section id="clone">
+  <h2><span class="num">5</span>Récupérer le projet</h2>
+<div class="code"><pre>git clone https://github.com/houcemdevops007/projet-k8s-tf.git
+cd projet-k8s-tf</pre></div>
+</section>
+
+<!-- 6 -->
+<section id="version">
+  <h2><span class="num">6</span>Choisir la version Kubernetes</h2>
+  <p>Les versions supportées par EKS évoluent régulièrement. Vérifie celles disponibles dans ta région :</p>
+<div class="code"><pre>aws eks describe-cluster-versions --region eu-west-3 --profile forma \
+  --query 'clusterVersions[].[clusterVersion,status]' --output table</pre></div>
+  <p>Puis adapte <code>cluster_version</code> dans <code>envs/dev/terraform.tfvars</code> (valeur par défaut : <code>"1.35"</code>). Choisis une version en <strong>standard support</strong> : l'<em>extended support</em> est facturé plus cher.</p>
+</section>
+
+<!-- 7 -->
+<section id="deploy">
+  <h2><span class="num">7</span>Déployer l'environnement dev</h2>
+<div class="code"><pre>cd envs/dev
+
+terraform init        <span class="c"># télécharge le provider, configure le backend S3</span>
+terraform validate
+terraform plan        <span class="c"># 22 ressources à créer</span>
+terraform apply</pre></div>
+
+  <div class="note">La création prend <strong>environ 15 minutes</strong> : environ 10 minutes pour le control plane, puis quelques minutes pour les nœuds. C'est normal de voir <em>« Still creating... »</em> pendant longtemps.</div>
+
+  <p>À la fin :</p>
+<div class="code"><pre>Outputs:
+
+cluster_endpoint  = "https://XXXXXXXX.gr7.eu-west-3.eks.amazonaws.com"
+cluster_name      = "houcem-dev-eks"
+configure_kubectl = "aws eks update-kubeconfig --name houcem-dev-eks --region eu-west-3 --profile forma"
+vpc_id            = "vpc-0abc..."</pre></div>
+</section>
+
+<!-- 8 -->
+<section id="kubectl">
+  <h2><span class="num">8</span>Se connecter avec kubectl</h2>
+  <p>La commande est fournie par l'output <code>configure_kubectl</code> :</p>
+<div class="code"><pre>$(terraform output -raw configure_kubectl)
+
+<span class="c"># équivalent à :</span>
+aws eks update-kubeconfig --name houcem-dev-eks --region eu-west-3 --profile forma</pre></div>
+  <p>Elle ajoute le cluster dans <code>~/.kube/config</code>. Vérifie :</p>
+<div class="code"><pre>kubectl get nodes -o wide
+kubectl get pods -A</pre></div>
+<div class="code"><pre>NAME                                         STATUS   ROLES    AGE   VERSION
+ip-10-0-131-24.eu-west-3.compute.internal    Ready    &lt;none&gt;   3m    v1.35.x-eks-...
+ip-10-0-150-87.eu-west-3.compute.internal    Ready    &lt;none&gt;   3m    v1.35.x-eks-...</pre></div>
+  <div class="ok">Les nœuds ont des IP en <code>10.0.128.x</code> et <code>10.0.144.x</code> : ils sont bien dans les <strong>sous-réseaux privés</strong>, un par AZ.</div>
+</section>
+
+<!-- 9 -->
+<section id="app">
+  <h2><span class="num">9</span>Déployer une application de test</h2>
+  <p>Le fichier <code>k8s/demo-nginx.yaml</code> crée un <strong>Deployment</strong> de 2 pods nginx et un <strong>Service de type LoadBalancer</strong>.</p>
+<div class="code"><pre>kubectl apply -f ../../k8s/demo-nginx.yaml
+
+kubectl get pods -l app=demo-nginx -o wide
+kubectl get svc demo-nginx -w        <span class="c"># attendre l'EXTERNAL-IP (Ctrl+C pour quitter)</span></pre></div>
+<div class="code"><pre>NAME         TYPE           CLUSTER-IP     EXTERNAL-IP                                         PORT(S)
+demo-nginx   LoadBalancer   172.20.45.12   a1b2c3...eu-west-3.elb.amazonaws.com                 80:31234/TCP</pre></div>
+  <p>Après 2 à 3 minutes (le temps que le DNS se propage) :</p>
+<div class="code"><pre>curl http://$(kubectl get svc demo-nginx -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')</pre></div>
+  <div class="note">C'est Kubernetes, et non Terraform, qui a créé ce load balancer AWS. Il l'a placé dans les sous-réseaux publics grâce au tag <code>kubernetes.io/role/elb</code>.</div>
+</section>
+
+<!-- 10 -->
+<section id="prod">
+  <h2><span class="num">10</span>Déployer la prod</h2>
+  <p>Exactement les mêmes commandes, dans l'autre dossier :</p>
+<div class="code"><pre>cd ../prod
+terraform init
+terraform plan
+terraform apply
+$(terraform output -raw configure_kubectl)
+kubectl get nodes        <span class="c"># 3 nœuds t3.large</span></pre></div>
+
+  <p>Chaque <code>update-kubeconfig</code> ajoute un <strong>contexte</strong>. Pour passer d'un cluster à l'autre :</p>
+<div class="code"><pre>kubectl config get-contexts
+kubectl config use-context arn:aws:eks:eu-west-3:&lt;compte&gt;:cluster/houcem-dev-eks</pre></div>
+  <div class="warn">Avant chaque commande <code>kubectl</code>, vérifie le contexte actif (<code>kubectl config current-context</code>) pour ne pas modifier la prod par erreur.</div>
+</section>
+
+<!-- 11 -->
+<section id="destroy">
+  <h2><span class="num">11</span>Nettoyer</h2>
+  <p>L'<strong>ordre est important</strong>. Il faut d'abord supprimer ce que Kubernetes a créé dans AWS, puis lancer le <code>destroy</code>.</p>
+<div class="code"><pre><span class="c"># 1. Supprimer l'application (et donc le load balancer créé par Kubernetes)</span>
+kubectl delete -f ../../k8s/demo-nginx.yaml
+
+<span class="c"># 2. Vérifier qu'il n'existe plus aucun Service LoadBalancer</span>
+kubectl get svc -A | grep LoadBalancer
+
+<span class="c"># 3. Détruire l'infrastructure</span>
+terraform destroy</pre></div>
+  <div class="warn"><strong>Pourquoi cet ordre ?</strong> Le load balancer créé par Kubernetes n'est <strong>pas dans le state Terraform</strong>. S'il existe encore, ses interfaces réseau et son security group bloquent la suppression des sous-réseaux et du VPC, et le <code>destroy</code> échoue au bout de plusieurs minutes avec une erreur <code>DependencyViolation</code>.</div>
+  <p>Répète l'opération dans <code>envs/prod</code> si tu l'as déployée.</p>
+</section>
+
+<!-- 12 -->
+<section id="debug">
+  <h2><span class="num">12</span>Dépannage</h2>
+
+  <details>
+    <summary>« No valid credential sources found » au terraform init</summary>
+    <p>Le backend S3 ne trouve pas tes identifiants. Vérifie <code>aws sts get-caller-identity --profile forma</code>. Avec AWS SSO, lance d'abord <code>aws sso login --profile forma</code>.</p>
+  </details>
+
+  <details>
+    <summary>« unsupported Kubernetes version »</summary>
+    <p>La version de <code>cluster_version</code> n'est pas (ou plus) proposée par EKS. Liste les versions disponibles (<a href="#version">étape 6</a>) et corrige le tfvars.</p>
+  </details>
+
+  <details>
+    <summary>kubectl : « You must be logged in to the server (Unauthorized) »</summary>
+    <p>Tu utilises une identité AWS différente de celle qui a créé le cluster. Vérifie le profil passé à <code>update-kubeconfig</code>. Pour donner accès à un autre utilisateur, ajoute une <em>access entry</em> :</p>
+<div class="code"><pre>resource "aws_eks_access_entry" "collegue" {
+  cluster_name  = module.eks.cluster_name
+  principal_arn = "arn:aws:iam::&lt;compte&gt;:user/collegue"
+}
+
+resource "aws_eks_access_policy_association" "collegue" {
+  cluster_name  = module.eks.cluster_name
+  principal_arn = aws_eks_access_entry.collegue.principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+  access_scope { type = "cluster" }
+}</pre></div>
+  </details>
+
+  <details>
+    <summary>Le node group reste en « Creating », puis échoue (NodeCreationFailure)</summary>
+    <p>Les nœuds n'arrivent pas à joindre le cluster. Causes fréquentes : pas de route vers la NAT Gateway dans les sous-réseaux privés, policies IAM du node-role manquantes, ou <code>enable_dns_hostnames</code> désactivé. Regarde le détail dans la console : <strong>EKS → Cluster → Compute → Node group → Health issues</strong>.</p>
+  </details>
+
+  <details>
+    <summary>Le Service reste en EXTERNAL-IP « &lt;pending&gt; »</summary>
+    <p>Kubernetes ne trouve pas de sous-réseau pour le load balancer. Vérifie le tag <code>kubernetes.io/role/elb = 1</code> sur les sous-réseaux publics, puis regarde les événements : <code>kubectl describe svc demo-nginx</code>.</p>
+  </details>
+
+  <details>
+    <summary>terraform destroy bloque sur les subnets ou le VPC (DependencyViolation)</summary>
+    <p>Un load balancer créé par Kubernetes existe encore. Supprime le Service (<code>kubectl delete svc demo-nginx</code>). Si le cluster est déjà détruit, supprime le load balancer et son security group à la main dans la console EC2, puis relance <code>terraform destroy</code>.</p>
+  </details>
+</section>
+
+<!-- 13 -->
+<section id="interview">
+  <h2><span class="num">13</span>Questions d'entretien</h2>
+
+  <details>
+    <summary>Quelle différence entre le control plane et le data plane dans EKS ?</summary>
+    <p>Le <strong>control plane</strong> (API server, etcd, scheduler) est géré, mis à jour et rendu hautement disponible par AWS. Le <strong>data plane</strong>, ce sont les nœuds qui exécutent les pods : managed node groups, nœuds autogérés ou Fargate.</p>
+  </details>
+
+  <details>
+    <summary>Pourquoi les nœuds sont-ils dans des sous-réseaux privés ?</summary>
+    <p>Pour qu'ils ne soient pas joignables depuis Internet. Le trafic entrant passe par un load balancer placé dans les sous-réseaux publics. Les nœuds sortent vers Internet via la NAT Gateway, par exemple pour télécharger des images.</p>
+  </details>
+
+  <details>
+    <summary>Pourquoi les sous-réseaux privés sont-ils plus grands (/20) ?</summary>
+    <p>Avec le VPC CNI, chaque pod reçoit une <strong>vraie IP du VPC</strong>. Un nœud peut héberger des dizaines de pods, il faut donc beaucoup d'adresses disponibles.</p>
+  </details>
+
+  <details>
+    <summary>Pourquoi un module et un state par environnement ?</summary>
+    <p>Les modules évitent de dupliquer le code. Un state séparé par environnement isole les risques : une erreur ou un <code>destroy</code> en dev ne peut pas impacter la prod. Les verrous S3 (<code>use_lockfile</code>) empêchent deux <code>apply</code> simultanés sur le même environnement.</p>
+  </details>
+
+  <details>
+    <summary>Comment améliorer ce projet pour la production ?</summary>
+    <ul>
+      <li>Une NAT Gateway par AZ, pour la haute disponibilité.</li>
+      <li>Restreindre <code>public_access_cidrs</code>, ou passer l'API en privé uniquement.</li>
+      <li>Installer l'<strong>AWS Load Balancer Controller</strong> (ALB / NLB) et l'autoscaling (Karpenter ou Cluster Autoscaler).</li>
+      <li>Utiliser <strong>EKS Pod Identity</strong> ou IRSA pour donner des droits IAM aux pods.</li>
+      <li>Chiffrer les secrets Kubernetes avec KMS et activer les logs du control plane.</li>
+      <li>Ou utiliser le module officiel <code>terraform-aws-modules/eks/aws</code>.</li>
+    </ul>
+  </details>
+</section>
+
+</div>
+
+<footer>Projet de formation DevOps — Houcem · <a href="https://github.com/houcemdevops007/projet-k8s-tf">github.com/houcemdevops007/projet-k8s-tf</a></footer>
+
+<script>
+  document.querySelectorAll('.code').forEach(function (block) {
+    var btn = document.createElement('button');
+    btn.className = 'copy';
+    btn.type = 'button';
+    btn.textContent = 'Copier';
+    btn.addEventListener('click', function () {
+      var text = block.querySelector('pre').innerText;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = 'Copié ✓';
+        setTimeout(function () { btn.textContent = 'Copier'; }, 1500);
+      });
+    });
+    block.appendChild(btn);
+  });
+</script>
+</body>
+</html>

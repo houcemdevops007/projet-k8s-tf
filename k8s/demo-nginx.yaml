@@ -1,0 +1,43 @@
+# Application de test : 2 pods nginx exposés par un load balancer AWS
+# kubectl apply -f k8s/demo-nginx.yaml
+# ⚠️ Supprimer AVANT terraform destroy : kubectl delete -f k8s/demo-nginx.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-nginx
+  labels:
+    app: demo-nginx
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo-nginx
+  template:
+    metadata:
+      labels:
+        app: demo-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: public.ecr.aws/nginx/nginx:stable
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-nginx
+spec:
+  type: LoadBalancer # crée un load balancer AWS dans les sous-réseaux publics
+  selector:
+    app: demo-nginx
+  ports:
+    - port: 80
+      targetPort: 80

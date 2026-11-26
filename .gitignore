@@ -1,0 +1,24 @@
+# Providers téléchargés par terraform init (très lourds)
+**/.terraform/*
+
+# States (stockés dans S3, jamais dans Git)
+*.tfstate
+*.tfstate.*
+
+# Plans et logs
+*.tfplan
+crash.log
+crash.*.log
+
+# Overrides locaux
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Les terraform.tfvars de ce projet ne contiennent aucun secret : ils sont versionnés.
+# Pour des valeurs secrètes, utiliser un fichier *.secret.tfvars (ignoré) :
+*.secret.tfvars
+
+# macOS
+.DS_Store
